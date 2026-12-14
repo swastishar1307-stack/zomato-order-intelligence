@@ -21,8 +21,7 @@ logs/
 *.key
 *.pem
 
-# Experiment outputs
-experiments/
+
 outputs/temp/
 
 # IDE
