@@ -1,0 +1,29 @@
+# Python environments
+.venv/
+venv/
+
+# Python cache
+__pycache__/
+*.py[cod]
+
+# System files
+.DS_Store
+Thumbs.db
+
+# Logs
+*.log
+logs/
+
+# Secrets
+.env
+.env.*
+!.env.example
+*.key
+*.pem
+
+# Experiment outputs
+experiments/
+outputs/temp/
+
+# IDE
+.vscode/
