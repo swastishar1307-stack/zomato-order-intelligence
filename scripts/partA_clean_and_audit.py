@@ -1,10 +1,13 @@
-"""Part A (so far): clean orders, check the data, write the cleaning log.
-Run from the repository root:  PYTHONPATH=. python scripts/partA_clean_and_audit.py
+"""Part A (so far): clean orders, split, flag outliers, impute, write the audit log.
+Run from the repository root (PowerShell):
+    $env:PYTHONPATH = "."
+    python scripts/partA_clean_and_audit.py
 """
 import os
 import numpy as np
 import pandas as pd
-from src.cleaning import load_raw_orders, clean_orders
+from src.cleaning import (load_raw_orders, clean_orders, count_missing,
+                          split_train_test, flag_outliers, impute_train_test)
 
 np.random.seed(42)
 
@@ -24,7 +27,35 @@ assert pd.api.types.is_numeric_dtype(clean["order_value_inr"]), "order_value_inr
 print("All Part A cleaning assertions passed.")
 print("Cleaned row count:", len(clean))
 
+# ---------- Task 4: split first, then outliers and imputation (training-set statistics only) ----------
+train, test = split_train_test(clean, seed=42)
+print(f"\nSplit: train = {len(train):,} rows, test = {len(test):,} rows")
+print(f"Cancellation rate: train = {train['cancelled'].mean():.4f}, test = {test['cancelled'].mean():.4f}")
+
+train, test, fences = flag_outliers(train, test)
+n_tr, n_te = int(train["is_value_outlier"].sum()), int(test["is_value_outlier"].sum())
+print(f"IQR fences from TRAIN only: low = {fences['low']:.1f}, high = {fences['high']:.1f}")
+print(f"Outliers flagged: train = {n_tr}, test = {n_te} (rows kept)")
+
+# train.csv / test.csv keep their missing values (Part B pipelines impute inside cross-validation)
+train.to_csv("data/train.csv", index=False)
+test.to_csv("data/test.csv", index=False)
+
+train_imp, test_imp, stats = impute_train_test(train, test)
+train_imp.to_csv("data/train_imputed.csv", index=False)
+test_imp.to_csv("data/test_imputed.csv", index=False)
+print("Imputation values (from TRAIN only):", {k: round(float(v), 3) for k, v in stats["medians"].items()},
+      "| weather mode =", stats["weather_mode"])
+print("Missing cells after imputation: train =", count_missing(train_imp), ", test =", count_missing(test_imp))
+
 # ---------- Cleaning-step log table -> reports/partA_data_audit.md ----------
+log.append({"step": "task 4: split, training set (80%)", "rows": len(train), "missing_cells": count_missing(train)})
+log.append({"step": "task 4: split, test set (20%)", "rows": len(test), "missing_cells": count_missing(test)})
+log.append({"step": f"task 4: outlier flag, training set ({n_tr} flagged, rows kept)", "rows": len(train), "missing_cells": count_missing(train)})
+log.append({"step": f"task 4: outlier flag, test set ({n_te} flagged, rows kept)", "rows": len(test), "missing_cells": count_missing(test)})
+log.append({"step": "task 4: imputation, training set", "rows": len(train_imp), "missing_cells": count_missing(train_imp)})
+log.append({"step": "task 4: imputation, test set", "rows": len(test_imp), "missing_cells": count_missing(test_imp)})
+
 os.makedirs("reports", exist_ok=True)
 lines = [
     "# Part A: Data audit",
