@@ -92,3 +92,72 @@ Linear-family models use `drop="first"`; tree models keep the full one-hot encod
 upsert_section(REPORT, "Features and leakage register (task 2)", task2)
 print("\nModel features used:", len(MODEL_FEATURES))
 print("Report written to", REPORT)
+
+# =====================================================================
+# Task 3: linear regression and k-nearest neighbours
+# =====================================================================
+from sklearn.linear_model import LinearRegression
+from sklearn.neighbors import KNeighborsRegressor
+from src.features import make_pipeline, NUMERIC_FEATURES, CATEGORICAL_FEATURES
+from src.experiments import reset_log, run_and_log, cv_rmse
+
+reset_log()                                  # start a fresh experiment log
+X_train = train.drop(columns=["delivery_time_min"])
+
+# ---- 3a: linear regression ----
+lin = make_pipeline(LinearRegression(), freq_counts, linear=True)
+run_and_log("LIN-01", "LinearRegression", lin, train, {}, "linear model, one-hot with drop='first'")
+
+lin.fit(X_train, y_train)
+prep = lin.named_steps["prep"]
+names = [n.split("__", 1)[1] for n in prep.get_feature_names_out()]
+coefs = pd.Series(lin.named_steps["model"].coef_, index=names)
+scaler = prep.named_transformers_["num"].named_steps["scale"]
+sd = dict(zip(NUMERIC_FEATURES, scaler.scale_))
+enc = prep.named_transformers_["cat"].named_steps["onehot"]
+baseline_cat = {f: cats[i] for f, cats, i in zip(CATEGORICAL_FEATURES, enc.categories_, enc.drop_idx_)}
+
+top3 = coefs.reindex(coefs.abs().sort_values(ascending=False).index).head(3)
+coef_rows = []
+for name, c in top3.items():
+    if name in sd:
+        meaning = (f"+1 standard deviation of {name} ({sd[name]:.2f} units) changes the ETA by {c:+.2f} min "
+                   f"({c / sd[name]:+.2f} min per unit)")
+    else:
+        feat = next(f for f in CATEGORICAL_FEATURES if name.startswith(f + "_"))
+        meaning = (f"{feat} = {name[len(feat) + 1:]} compared with the baseline category "
+                   f"'{baseline_cat[feat]}': {c:+.2f} min")
+    coef_rows.append([name, round(float(c), 3), meaning])
+coef_table = pd.DataFrame(coef_rows, columns=["feature", "coefficient (min)", "meaning"])
+print("\nThree largest linear coefficients:")
+print(coef_table.to_string(index=False))
+
+# ---- 3b: kNN, choose k from the odd values 3 to 31 by 5-fold CV on the training set ----
+k_rows = []
+for k in range(3, 32, 2):
+    knn = make_pipeline(KNeighborsRegressor(n_neighbors=k), freq_counts, linear=False)
+    m, s = cv_rmse(knn, train)
+    k_rows.append({"k": k, "mean CV RMSE": round(m, 3), "std across folds": round(s, 3)})
+k_table = pd.DataFrame(k_rows)
+best_k = int(k_table.loc[k_table["mean CV RMSE"].idxmin(), "k"])
+print("\nkNN cross-validated RMSE by k:")
+print(k_table.to_string(index=False))
+print("Best k =", best_k)
+best_knn = make_pipeline(KNeighborsRegressor(n_neighbors=best_k), freq_counts, linear=False)
+run_and_log("KNN-01", "KNeighborsRegressor", best_knn, train, {"n_neighbors": best_k},
+            "k chosen by 5-fold CV over odd k 3..31")
+
+task3 = f"""**Linear regression** (`build_features` + preprocessing with `drop="first"` + `LinearRegression`), fitted on the training set.
+
+Three largest coefficients by absolute value (numeric features are standardised, so these are minutes per one standard deviation; a dummy coefficient is the difference from its baseline category):
+
+{df_to_markdown(coef_table, index=False)}
+
+**k-nearest neighbours** (features scaled; k chosen by 5-fold cross-validation, shuffled, seed 42, on the training set only):
+
+{df_to_markdown(k_table, index=False)}
+
+Best k = **{best_k}** (lowest mean cross-validated RMSE).
+"""
+upsert_section(REPORT, "Linear and distance-based models (task 3)", task3)
+print("\nTask 3 written to", REPORT)

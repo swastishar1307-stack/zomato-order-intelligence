@@ -41,3 +41,37 @@ Linear-family models use `drop="first"`; tree models keep the full one-hot encod
 | prep_time_min | KEPT | treated as the kitchen's quoted preparation time, recorded when the restaurant accepts the order; the estimate is shown after acceptance, so it is available. (If it were the actual measured time, it would be leakage.) |
 | rider_load | KEPT | number of orders already assigned to the rider; known at dispatch, before the estimate is shown |
 | items, order_value_inr, distance_km, promo_used, weather, payment_mode, city | KEPT | all known when the order is placed (weather from the forecast) |
+
+## Linear and distance-based models (task 3)
+
+**Linear regression** (`build_features` + preprocessing with `drop="first"` + `LinearRegression`), fitted on the training set.
+
+Three largest coefficients by absolute value (numeric features are standardised, so these are minutes per one standard deviation; a dummy coefficient is the difference from its baseline category):
+
+| feature | coefficient (min) | meaning |
+|---|---|---|
+| weather_heavy_rain | 14.077 | weather = heavy_rain compared with the baseline category 'clear': +14.08 min |
+| distance_km | 11.318 | +1 standard deviation of distance_km (2.71 units) changes the ETA by +11.32 min (+4.17 min per unit) |
+| weather_rain | 6.026 | weather = rain compared with the baseline category 'clear': +6.03 min |
+
+**k-nearest neighbours** (features scaled; k chosen by 5-fold cross-validation, shuffled, seed 42, on the training set only):
+
+| k | mean CV RMSE | std across folds |
+|---|---|---|
+| 3.000 | 7.721 | 0.182 |
+| 5.000 | 7.275 | 0.227 |
+| 7.000 | 7.119 | 0.241 |
+| 9.000 | 7.045 | 0.248 |
+| 11.000 | 6.995 | 0.254 |
+| 13.000 | 6.983 | 0.273 |
+| 15.000 | 6.976 | 0.264 |
+| 17.000 | 6.974 | 0.262 |
+| 19.000 | 6.985 | 0.251 |
+| 21.000 | 6.995 | 0.253 |
+| 23.000 | 7.008 | 0.248 |
+| 25.000 | 7.027 | 0.254 |
+| 27.000 | 7.045 | 0.255 |
+| 29.000 | 7.060 | 0.253 |
+| 31.000 | 7.072 | 0.252 |
+
+Best k = **17** (lowest mean cross-validated RMSE).

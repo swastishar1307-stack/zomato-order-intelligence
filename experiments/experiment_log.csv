@@ -1,0 +1,3 @@
+run_id,model,data_version,params_json,cv_rmse_mean,cv_rmse_std,val_rmse,test_rmse,test_mae,test_r2,notes
+LIN-01,LinearRegression,6562cc15e32b27fb224cf0a0f5969257d14c6c5bbd044721afbdfeaa6167a411,{},4.7961,0.1453,4.7902,,,,"linear model, one-hot with drop='first'"
+KNN-01,KNeighborsRegressor,6562cc15e32b27fb224cf0a0f5969257d14c6c5bbd044721afbdfeaa6167a411,"{""n_neighbors"": 17}",6.9737,0.2619,6.8329,,,,k chosen by 5-fold CV over odd k 3..31
