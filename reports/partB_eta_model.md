@@ -206,3 +206,48 @@ The two best runs differ by less than one cross-validation standard deviation, s
 | Target (at least 30 percent) met? | YES |
 
 These numbers come from the `FINAL` row of the experiment log.
+
+## Residual and segment analysis (task 7)
+
+Final model: `LAS-01` (Lasso). All numbers below are on the test set (2,392 orders), using the one set of predictions made after the model was chosen. Residual = actual minus predicted.
+
+**Residuals overall:** mean = -0.047 min, standard deviation = 4.915 min. A mean near zero means the model is not biased too high or too low on average.
+
+**RMSE by city**
+
+| city | orders | RMSE (min) | residual sd (min) |
+|---|---|---|---|
+| Bengaluru | 518 | 4.616 | 4.620 |
+| Delhi | 450 | 4.740 | 4.745 |
+| Hyderabad | 426 | 4.921 | 4.927 |
+| Mumbai | 525 | 4.819 | 4.823 |
+| Pune | 473 | 5.463 | 5.456 |
+
+**RMSE by distance band** (cut points 3 km and 6 km). Orders with a missing distance fall in no band, so they are shown in their own row:
+
+| distance band | orders | RMSE (min) | residual sd (min) |
+|---|---|---|---|
+| short (up to 3 km) | 950 | 3.591 | 3.588 |
+| medium (above 3 up to 6 km) | 866 | 4.153 | 4.155 |
+| long (above 6 km) | 485 | 5.228 | 5.234 |
+| distance missing | 91 | 13.799 | 13.838 |
+
+**Does the spread of errors grow with distance?** Yes: the residual standard deviation rises from 3.59 (short) to 4.15 (medium) to 5.23 (long) minutes. So the app should show a range for long trips (for example 50 to 62 minutes) instead of a single exact number.
+
+**In business language:** a typical estimate is off by about 3.5 minutes, and 9 out of 10 estimates are within 7.2 minutes of the real delivery time.
+
+**Limitations.** The model is least reliable for the segment "distance missing" (highest RMSE in the tables above), and it cannot see events that are not in the data, such as a rider's flat tyre or a sudden road closure. It was also trained on synthetic data from one four-month window, so real-world accuracy would need to be re-checked after launch.
+
+## Saved model artefact (task 8)
+
+The final pipeline (`build_features` -> preprocessing -> Lasso) was saved with `joblib.dump(..., compress=3)` as `models/eta_pipeline.joblib`.
+
+| Item | Value |
+|---|---|
+| File size | 0.004 MB (limit 25 MB) |
+| SHA-256 | `621d45a3f6d6dce4f8558cf40ef6b74e3ee9ae56da0682f20b932fd6b25dd5ea` |
+| Reload check | loaded the file and predicted five rows of `data/test.csv`; predictions equal the original pipeline's |
+
+Predictions for the first five test rows (minutes): 49.4, 57.2, 58.7, 35.4, 58.6; actual: 44.0, 60.5, 57.0, 38.6, 58.0.
+
+**Security note:** a joblib/pickle file can run code when it is loaded, so a model file must never be loaded from an untrusted source.

@@ -439,3 +439,100 @@ These numbers come from the `FINAL` row of the experiment log.
 """
 upsert_section(REPORT, "Tuning, model choice and final result (task 6)", task6)
 print("\nTask 6 written to", REPORT)
+
+# =====================================================================
+# Task 7: residual and segment analysis (test set, final model only)
+# =====================================================================
+from src.features import DISTANCE_BAND_EDGES, DISTANCE_BAND_LABELS
+
+resid = y_test.to_numpy() - np.asarray(test_pred)          # actual minus predicted
+res_df = pd.DataFrame({"city": test["city"].to_numpy(),
+                       "distance_km": test["distance_km"].to_numpy(),
+                       "resid": resid})
+res_mean, res_sd = float(resid.mean()), float(resid.std(ddof=1))
+final_mae_abs = float(np.mean(np.abs(resid)))
+p90_abs = float(np.percentile(np.abs(resid), 90))
+
+
+def _seg(r):
+    r = np.asarray(r, dtype=float)
+    return {"orders": len(r), "RMSE (min)": float(np.sqrt(np.mean(r ** 2))), "residual sd (min)": float(r.std(ddof=1))}
+
+
+by_city = pd.DataFrame({c: _seg(g["resid"]) for c, g in res_df.groupby("city")}).T
+by_city.index.name = "city"
+
+res_df["band"] = pd.cut(res_df["distance_km"], bins=DISTANCE_BAND_EDGES, labels=DISTANCE_BAND_LABELS)
+band_names = {"short": "short (up to 3 km)", "medium": "medium (above 3 up to 6 km)", "long": "long (above 6 km)"}
+band_rows = {band_names[b]: _seg(res_df.loc[res_df["band"] == b, "resid"]) for b in DISTANCE_BAND_LABELS}
+band_rows["distance missing"] = _seg(res_df.loc[res_df["distance_km"].isna(), "resid"])
+by_band = pd.DataFrame(band_rows).T
+by_band.index.name = "distance band"
+by_city["orders"] = by_city["orders"].astype(int)
+by_band["orders"] = by_band["orders"].astype(int)
+
+sd_short, sd_med, sd_long = (by_band.loc[band_names[b], "residual sd (min)"] for b in DISTANCE_BAND_LABELS)
+widens = sd_short < sd_med < sd_long
+all_seg = pd.concat([by_city["RMSE (min)"], by_band["RMSE (min)"]])
+worst_seg = all_seg.idxmax()
+
+print(f"\nResiduals (actual - predicted): mean = {res_mean:.3f}, sd = {res_sd:.3f}")
+print("RMSE by city:\n", by_city.round(3).to_string())
+print("RMSE by distance band:\n", by_band.round(3).to_string())
+print("Spread widens with distance:", widens, "| least reliable segment:", worst_seg)
+
+task7 = f"""Final model: `{best_row['run_id']}` ({best_row['model']}). All numbers below are on the test set ({len(test):,} orders), using the one set of predictions made after the model was chosen. Residual = actual minus predicted.
+
+**Residuals overall:** mean = {res_mean:.3f} min, standard deviation = {res_sd:.3f} min. A mean near zero means the model is not biased too high or too low on average.
+
+**RMSE by city**
+
+{df_to_markdown(by_city, "{:.3f}")}
+
+**RMSE by distance band** (cut points 3 km and 6 km). Orders with a missing distance fall in no band, so they are shown in their own row:
+
+{df_to_markdown(by_band, "{:.3f}")}
+
+**Does the spread of errors grow with distance?** {"Yes: the residual standard deviation rises from " + f"{sd_short:.2f} (short) to {sd_med:.2f} (medium) to {sd_long:.2f} (long) minutes." if widens else "Not in a simple widening pattern: the residual standard deviations are " + f"{sd_short:.2f} (short), {sd_med:.2f} (medium) and {sd_long:.2f} (long) minutes."} {"So the app should show a range for long trips (for example 50 to 62 minutes) instead of a single exact number." if widens else "So one display format can serve all distances."}
+
+**In business language:** a typical estimate is off by about {final_mae_abs:.1f} minutes, and 9 out of 10 estimates are within {p90_abs:.1f} minutes of the real delivery time.
+
+**Limitations.** The model is least reliable for the segment "{worst_seg}" (highest RMSE in the tables above), and it cannot see events that are not in the data, such as a rider's flat tyre or a sudden road closure. It was also trained on synthetic data from one four-month window, so real-world accuracy would need to be re-checked after launch.
+"""
+upsert_section(REPORT, "Residual and segment analysis (task 7)", task7)
+print("\nTask 7 written to", REPORT)
+
+# =====================================================================
+# Task 8: save the final pipeline
+# =====================================================================
+import joblib
+
+MODEL_PATH = "models/eta_pipeline.joblib"
+os.makedirs("models", exist_ok=True)
+joblib.dump(final_pipe, MODEL_PATH, compress=3)
+size_mb = os.path.getsize(MODEL_PATH) / 1e6
+assert size_mb < 25, f"model file is {size_mb:.1f} MB, must be under 25 MB"
+model_hash = sha256_of_file(MODEL_PATH)
+
+reloaded = joblib.load(MODEL_PATH)                           # only ever load model files you trust
+five_rows = X_test.head(5)
+pred_reloaded = reloaded.predict(five_rows)
+assert np.allclose(pred_reloaded, final_pipe.predict(five_rows), atol=1e-9), "reloaded model gives different predictions"
+print(f"\nSaved {MODEL_PATH}: {size_mb:.3f} MB (limit 25 MB)")
+print("SHA-256:", model_hash)
+print("Predictions for the first 5 test rows:", np.round(pred_reloaded, 2), "| actual:", y_test.head(5).to_numpy())
+
+task8 = f"""The final pipeline (`build_features` -> preprocessing -> {best_row['model']}) was saved with `joblib.dump(..., compress=3)` as `models/eta_pipeline.joblib`.
+
+| Item | Value |
+|---|---|
+| File size | {size_mb:.3f} MB (limit 25 MB) |
+| SHA-256 | `{model_hash}` |
+| Reload check | loaded the file and predicted five rows of `data/test.csv`; predictions equal the original pipeline's |
+
+Predictions for the first five test rows (minutes): {", ".join(f"{p:.1f}" for p in pred_reloaded)}; actual: {", ".join(f"{a:.1f}" for a in y_test.head(5))}.
+
+**Security note:** a joblib/pickle file can run code when it is loaded, so a model file must never be loaded from an untrusted source.
+"""
+upsert_section(REPORT, "Saved model artefact (task 8)", task8)
+print("Task 8 written to", REPORT)
