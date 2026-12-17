@@ -126,3 +126,31 @@ For illustration, how Lasso's zeros grow as the penalty gets stronger (fitted on
 | 100 | 30 |
 
 **Why Lasso can zero a coefficient and Ridge cannot.** Lasso adds a penalty on the absolute size of each coefficient (L1). That penalty has a sharp corner at zero, so the cheapest solution for a weak feature is to sit exactly at zero. Ridge penalises the squared size (L2), which is smooth: its pull toward zero fades as a coefficient gets small, so it shrinks coefficients but never makes them exactly zero.
+
+## Tree ensembles (task 5)
+
+**Random forest** (200 trees, `min_samples_leaf=10`, `oob_score=True`), fitted on the 80 percent part of the training set:
+
+| Measure | Value |
+|---|---|
+| Out-of-bag R-squared | 0.8657 |
+| R-squared on the 20 percent ETA validation split | 0.8624 |
+| RMSE on the ETA validation split (min) | 5.308 |
+| Test R-squared (reporting figure only, not used for any choice) | 0.8615 |
+
+The out-of-bag score is an honest estimate made from the rows each tree did not see, so it should be close to the validation score. They are close, which means the forest is not overfitting.
+
+**XGBoost** (learning rate 0.05, depth 4, up to 1000 trees) with early stopping (50 rounds) evaluated on the same ETA validation split: best iteration = **210**, validation RMSE = 4.913 min.
+Early stopping was used only for this validation-split fit; the logged and cross-validated copy has no `early_stopping_rounds`.
+
+**Five most important features of the random forest** (impurity importances of one-hot columns are summed back to their feature; permutation importance is measured on the validation split):
+
+| rank | impurity-based feature | impurity importance | permutation feature | RMSE increase when shuffled (min) |
+|---|---|---|---|---|
+| 1 | distance_km | 0.6777 | distance_km | 10.1712 |
+| 2 | prep_time_min | 0.1502 | prep_time_min | 3.3625 |
+| 3 | dist_x_rain | 0.0594 | dist_x_rain | 1.5759 |
+| 4 | weather | 0.0333 | weather | 0.8121 |
+| 5 | rider_load | 0.0246 | is_peak | 0.7145 |
+
+Why the two rankings can disagree: impurity-based importance counts how much a feature reduced error inside the training trees, so it can favour features with many distinct values and shares credit between correlated features; permutation importance measures how much held-out accuracy actually drops when a feature is shuffled.

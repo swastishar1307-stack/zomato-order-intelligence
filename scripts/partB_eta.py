@@ -244,3 +244,100 @@ For illustration, how Lasso's zeros grow as the penalty gets stronger (fitted on
 """
 upsert_section(REPORT, "Regularisation (task 4)", task4)
 print("\nTask 4 written to", REPORT)
+
+# =====================================================================
+# Task 5: tree ensembles (random forest and XGBoost)
+# =====================================================================
+from sklearn.ensemble import RandomForestRegressor
+from sklearn.inspection import permutation_importance
+from sklearn.metrics import r2_score
+from xgboost import XGBRegressor
+from src.features import eta_validation_split
+from src.experiments import rmse
+
+fit_df, val_df = eta_validation_split(train)               # THE ETA validation split (80/20, seed 42)
+Xfit, yfit = fit_df.drop(columns=["delivery_time_min"]), fit_df["delivery_time_min"]
+Xval, yval = val_df.drop(columns=["delivery_time_min"]), val_df["delivery_time_min"]
+print(f"\nETA validation split: fit on {len(fit_df):,} rows, validate on {len(val_df):,} rows")
+
+# ---- 5a: random forest with out-of-bag scoring (kept small so the saved model stays under 25 MB) ----
+rf_pipe = make_pipeline(RandomForestRegressor(n_estimators=200, min_samples_leaf=10, oob_score=True,
+                                              random_state=42, n_jobs=-1), freq_counts, linear=False)
+rf_pipe.fit(Xfit, yfit)
+rf = rf_pipe.named_steps["model"]
+oob_r2 = float(rf.oob_score_)
+rf_val_pred = rf_pipe.predict(Xval)
+rf_val_r2, rf_val_rmse = float(r2_score(yval, rf_val_pred)), rmse(yval, rf_val_pred)
+rf_test_r2 = float(r2_score(y_test, rf_pipe.predict(test.drop(columns=["delivery_time_min"]))))  # reporting figure only
+print(f"Random forest: out-of-bag R2 = {oob_r2:.4f} | validation R2 = {rf_val_r2:.4f} | validation RMSE = {rf_val_rmse:.3f} | test R2 (reporting only) = {rf_test_r2:.4f}")
+run_and_log("RF-01", "RandomForestRegressor",
+            make_pipeline(RandomForestRegressor(n_estimators=200, min_samples_leaf=10, random_state=42, n_jobs=-1),
+                          freq_counts, linear=False),
+            train, {"n_estimators": 200, "min_samples_leaf": 10}, "first random forest, small enough to save")
+
+# ---- 5b: the five most important features, two methods ----
+def _to_original(enc_name):
+    """Map an encoded column such as 'weather_rain' back to its model feature 'weather'."""
+    if enc_name in NUMERIC_FEATURES:
+        return enc_name
+    return next(f for f in CATEGORICAL_FEATURES if enc_name.startswith(f + "_"))
+
+enc_names = [n.split("__", 1)[1] for n in rf_pipe.named_steps["prep"].get_feature_names_out()]
+impurity = pd.Series(rf.feature_importances_, index=enc_names)
+impurity = impurity.groupby(_to_original).sum().sort_values(ascending=False)    # dummies of one feature summed
+
+feat_val = rf_pipe.named_steps["features"].transform(Xval)                       # the 19 model features
+perm = permutation_importance(rf_pipe[1:], feat_val, yval, n_repeats=5, random_state=42,
+                              scoring="neg_root_mean_squared_error")
+perm_imp = pd.Series(perm.importances_mean, index=feat_val.columns).sort_values(ascending=False)
+
+imp_table = pd.DataFrame({
+    "rank": range(1, 6),
+    "impurity-based feature": impurity.head(5).index,
+    "impurity importance": impurity.head(5).values,
+    "permutation feature": perm_imp.head(5).index,
+    "RMSE increase when shuffled (min)": perm_imp.head(5).values,
+})
+print("\nTop 5 features by two methods:")
+print(imp_table.round(4).to_string(index=False))
+
+# ---- 5c: XGBoost with early stopping on the ETA validation split (NOT inside cross-validation) ----
+xgb_pipe = make_pipeline(XGBRegressor(n_estimators=1000, learning_rate=0.05, max_depth=4, subsample=0.8,
+                                      colsample_bytree=0.8, early_stopping_rounds=50, eval_metric="rmse",
+                                      random_state=42, n_jobs=-1), freq_counts, linear=False)
+prep_only = xgb_pipe[:-1].fit(Xfit, yfit)                  # features + preprocessing, fitted on the 80% part
+xgb_model = xgb_pipe.named_steps["model"]
+xgb_model.fit(prep_only.transform(Xfit), yfit, eval_set=[(prep_only.transform(Xval), yval)], verbose=False)
+best_iter = int(xgb_model.best_iteration)
+xgb_val_rmse = float(xgb_model.best_score)
+print(f"\nXGBoost: best iteration = {best_iter} (of up to 1000), validation RMSE at that point = {xgb_val_rmse:.3f}")
+# for logging and cross-validation use a copy WITHOUT early stopping, with the tree count it found
+run_and_log("XGB-01", "XGBRegressor",
+            make_pipeline(XGBRegressor(n_estimators=best_iter + 1, learning_rate=0.05, max_depth=4, subsample=0.8,
+                                       colsample_bytree=0.8, random_state=42, n_jobs=-1), freq_counts, linear=False),
+            train, {"n_estimators": best_iter + 1, "learning_rate": 0.05, "max_depth": 4, "subsample": 0.8,
+                    "colsample_bytree": 0.8},
+            f"tree count from early stopping on the ETA validation split (best iteration {best_iter})")
+
+task5 = f"""**Random forest** (200 trees, `min_samples_leaf=10`, `oob_score=True`), fitted on the 80 percent part of the training set:
+
+| Measure | Value |
+|---|---|
+| Out-of-bag R-squared | {oob_r2:.4f} |
+| R-squared on the 20 percent ETA validation split | {rf_val_r2:.4f} |
+| RMSE on the ETA validation split (min) | {rf_val_rmse:.3f} |
+| Test R-squared (reporting figure only, not used for any choice) | {rf_test_r2:.4f} |
+
+The out-of-bag score is an honest estimate made from the rows each tree did not see, so it should be close to the validation score. They are close, which means the forest is not overfitting.
+
+**XGBoost** (learning rate 0.05, depth 4, up to 1000 trees) with early stopping (50 rounds) evaluated on the same ETA validation split: best iteration = **{best_iter}**, validation RMSE = {xgb_val_rmse:.3f} min.
+Early stopping was used only for this validation-split fit; the logged and cross-validated copy has no `early_stopping_rounds`.
+
+**Five most important features of the random forest** (impurity importances of one-hot columns are summed back to their feature; permutation importance is measured on the validation split):
+
+{df_to_markdown(imp_table, "{:.4f}", index=False)}
+
+Why the two rankings can disagree: impurity-based importance counts how much a feature reduced error inside the training trees, so it can favour features with many distinct values and shares credit between correlated features; permutation importance measures how much held-out accuracy actually drops when a feature is shuffled.
+"""
+upsert_section(REPORT, "Tree ensembles (task 5)", task5)
+print("\nTask 5 written to", REPORT)
