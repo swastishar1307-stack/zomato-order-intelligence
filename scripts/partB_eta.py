@@ -341,3 +341,101 @@ Why the two rankings can disagree: impurity-based importance counts how much a f
 """
 upsert_section(REPORT, "Tree ensembles (task 5)", task5)
 print("\nTask 5 written to", REPORT)
+
+# =====================================================================
+# Task 6: tuning, experiment log, model choice and the ONE test evaluation
+# =====================================================================
+import json
+from sklearn.metrics import mean_absolute_error
+from sklearn.model_selection import RandomizedSearchCV
+from src.experiments import log_from_search, model_from_spec, append_row, sha256_of_file, LOG_PATH
+
+# ---- 6a: exhaustive GRID search for XGBoost (no early stopping inside cross-validation) ----
+xgb_base = make_pipeline(XGBRegressor(subsample=0.8, colsample_bytree=0.8, random_state=42, n_jobs=-1),
+                         freq_counts, linear=False)
+xgb_grid = {"model__max_depth": [2, 3, 4], "model__n_estimators": [100, 200, 300],
+            "model__learning_rate": [0.05, 0.1]}
+gs_xgb = GridSearchCV(xgb_base, xgb_grid, cv=kfold, scoring="neg_root_mean_squared_error", refit=False)
+gs_xgb.fit(X_train, y_train)
+log_from_search("XGB-GS", "XGBRegressor", gs_xgb, xgb_base, train,
+                "exhaustive grid search (3 depths x 3 tree counts x 2 learning rates)")
+
+# ---- 6b: RANDOMISED search (20 sampled configurations) for the random forest ----
+rf_base = make_pipeline(RandomForestRegressor(random_state=42, n_jobs=-1), freq_counts, linear=False)
+rf_dist = {"model__n_estimators": [100, 150, 200], "model__max_depth": [8, 12, 16, None],
+           "model__min_samples_leaf": [3, 5, 10, 20], "model__max_features": [0.4, 0.6, 0.8, 1.0]}
+rs_rf = RandomizedSearchCV(rf_base, rf_dist, n_iter=20, cv=kfold, scoring="neg_root_mean_squared_error",
+                           random_state=42, refit=False)
+rs_rf.fit(X_train, y_train)
+log_from_search("RF-RS", "RandomForestRegressor", rs_rf, rf_base, train,
+                "randomised search, 20 sampled configurations")
+
+# ---- 6c: choose the model using CROSS-VALIDATION only (never the test set) ----
+runs = pd.read_csv(LOG_PATH)
+runs = runs[runs["run_id"] != "FINAL"]
+print(f"\nExperiment log now holds {len(runs)} runs")
+best_row = runs.loc[runs["cv_rmse_mean"].idxmin()]
+best_params = json.loads(best_row["params_json"])
+print(f"Chosen by lowest mean CV RMSE: {best_row['run_id']} ({best_row['model']}, {best_params}), "
+      f"CV RMSE = {best_row['cv_rmse_mean']:.4f} +/- {best_row['cv_rmse_std']:.4f}")
+
+# ---- 6d: refit the chosen configuration on the WHOLE training set; evaluate on the test set ONCE ----
+est, uses_linear = model_from_spec(best_row["model"], best_params)
+final_pipe = make_pipeline(est, freq_counts, linear=uses_linear)
+final_pipe.fit(X_train, y_train)
+X_test = test.drop(columns=["delivery_time_min"])
+test_pred = final_pipe.predict(X_test)                   # the one and only test-set evaluation
+final_rmse = float(np.sqrt(np.mean((y_test - test_pred) ** 2)))
+final_mae = float(mean_absolute_error(y_test, test_pred))
+final_r2 = float(r2_score(y_test, test_pred))
+improvement = 100 * (1 - final_rmse / baseline_rmse)
+meets = final_rmse <= target_rmse
+append_row({"run_id": "FINAL", "model": best_row["model"], "data_version": sha256_of_file("data/train.csv"),
+            "params_json": best_row["params_json"], "cv_rmse_mean": best_row["cv_rmse_mean"],
+            "cv_rmse_std": best_row["cv_rmse_std"], "val_rmse": best_row["val_rmse"],
+            "test_rmse": round(final_rmse, 4), "test_mae": round(final_mae, 4), "test_r2": round(final_r2, 4),
+            "notes": f"final model = {best_row['run_id']}, refit on the whole training set; test set used once"})
+print(f"\nFINAL test RMSE = {final_rmse:.3f} min | MAE = {final_mae:.3f} | R2 = {final_r2:.4f}")
+print(f"Baseline test RMSE = {baseline_rmse:.3f} -> improvement = {improvement:.1f}% (target 30%) -> target met: {meets}")
+
+# ---- report ----
+best_per_model = (runs.sort_values("cv_rmse_mean").groupby("model", as_index=False).first()
+                  [["model", "run_id", "cv_rmse_mean", "cv_rmse_std", "val_rmse"]]
+                  .sort_values("cv_rmse_mean"))
+top_grid = runs[runs["run_id"].str.startswith("XGB-GS")].nsmallest(5, "cv_rmse_mean")[["run_id", "params_json", "cv_rmse_mean", "val_rmse"]]
+top_rand = runs[runs["run_id"].str.startswith("RF-RS")].nsmallest(5, "cv_rmse_mean")[["run_id", "params_json", "cv_rmse_mean", "val_rmse"]]
+second = runs.nsmallest(2, "cv_rmse_mean")
+near_tie = abs(second["cv_rmse_mean"].iloc[0] - second["cv_rmse_mean"].iloc[1]) < best_row["cv_rmse_std"]
+
+task6 = f"""**Protocol.** The test set was never used to choose anything. Models were compared by 5-fold cross-validation (shuffled, seed 42) on the training set and by one validation split (80/20 of the training set, seed 42). Tuning: an exhaustive grid search for XGBoost (18 configurations) and a randomised search for the random forest (20 sampled configurations). Every configuration was recorded in `experiments/experiment_log.csv` ({len(runs)} runs plus one FINAL row; `data_version` is the SHA-256 hash of `data/train.csv`).
+
+Best run of each model family (by mean cross-validated RMSE, minutes):
+
+{df_to_markdown(best_per_model, "{:.4f}", index=False)}
+
+Top 5 of the XGBoost grid search:
+
+{df_to_markdown(top_grid, "{:.4f}", index=False)}
+
+Top 5 of the random-forest randomised search:
+
+{df_to_markdown(top_rand, "{:.4f}", index=False)}
+
+**Chosen model:** `{best_row['run_id']}` ({best_row['model']}, parameters {best_params}), selected by the lowest mean cross-validated RMSE ({best_row['cv_rmse_mean']:.4f} min).
+{"The two best runs differ by less than one cross-validation standard deviation, so they are practically tied; the stated criterion still picks the lowest mean." if near_tie else ""}
+
+**Final test result (the test set was evaluated once, after the model was chosen and refitted on the whole training set):**
+
+| Measure | Value |
+|---|---|
+| Test RMSE (min) | {final_rmse:.3f} |
+| Test MAE (min) | {final_mae:.3f} |
+| Test R-squared | {final_r2:.4f} |
+| Baseline test RMSE (min) | {baseline_rmse:.3f} |
+| Improvement over baseline | {improvement:.1f} percent |
+| Target (at least 30 percent) met? | {"YES" if meets else "NO"} |
+
+These numbers come from the `FINAL` row of the experiment log.
+"""
+upsert_section(REPORT, "Tuning, model choice and final result (task 6)", task6)
+print("\nTask 6 written to", REPORT)

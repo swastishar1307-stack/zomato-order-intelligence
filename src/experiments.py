@@ -71,3 +71,50 @@ def run_and_log(run_id, model_name, pipe, train_df, params, notes=""):
     append_row(row)
     print(f"[{run_id}] {model_name}: CV RMSE = {cv_mean:.3f} (+/- {cv_std:.3f}), validation RMSE = {v:.3f}")
     return row
+
+def _plain(v):
+    """Turn numpy numbers into normal Python numbers so they print cleanly in the log."""
+    return v.item() if hasattr(v, "item") else v
+
+
+def log_from_search(prefix, model_name, search, base_pipe, train_df, notes=""):
+    """Log EVERY configuration a grid/random search tried (CV numbers come from the search itself;
+    the validation RMSE comes from a fit on the 80% part). The test set is not touched."""
+    res = search.cv_results_
+    fit_df, val_df = eta_validation_split(train_df)
+    version = sha256_of_file("data/train.csv")
+    for i, params in enumerate(res["params"], start=1):
+        pipe = clone(base_pipe).set_params(**params)
+        pipe.fit(fit_df.drop(columns=[TARGET]), fit_df[TARGET])
+        v = rmse(val_df[TARGET], pipe.predict(val_df.drop(columns=[TARGET])))
+        clean = {k.split("__", 1)[1]: _plain(val) for k, val in params.items()}
+        append_row({"run_id": f"{prefix}-{i:02d}", "model": model_name, "data_version": version,
+                    "params_json": json.dumps(clean, sort_keys=True),
+                    "cv_rmse_mean": round(float(-res["mean_test_score"][i - 1]), 4),
+                    "cv_rmse_std": round(float(res["std_test_score"][i - 1]), 4),
+                    "val_rmse": round(v, 4), "notes": notes})
+    print(f"Logged {len(res['params'])} runs with prefix {prefix}")
+
+
+def model_from_spec(name, params):
+    """Rebuild an (unfitted) estimator from a log row. Returns (estimator, uses_linear_encoding)."""
+    from sklearn.ensemble import RandomForestRegressor
+    from sklearn.linear_model import ElasticNet, Lasso, LinearRegression, Ridge
+    from sklearn.neighbors import KNeighborsRegressor
+    from xgboost import XGBRegressor
+    if name == "LinearRegression":
+        return LinearRegression(), True
+    if name == "Ridge":
+        return Ridge(**params), True
+    if name == "Lasso":
+        return Lasso(max_iter=20000, **params), True
+    if name == "ElasticNet":
+        return ElasticNet(max_iter=20000, **params), True
+    if name == "KNeighborsRegressor":
+        return KNeighborsRegressor(**params), False
+    if name == "RandomForestRegressor":
+        return RandomForestRegressor(random_state=42, n_jobs=-1, **params), False
+    if name == "XGBRegressor":
+        merged = {"subsample": 0.8, "colsample_bytree": 0.8, **params}
+        return XGBRegressor(random_state=42, n_jobs=-1, **merged), False
+    raise ValueError(f"unknown model {name}")

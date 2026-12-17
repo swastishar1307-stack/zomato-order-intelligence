@@ -154,3 +154,55 @@ Early stopping was used only for this validation-split fit; the logged and cross
 | 5 | rider_load | 0.0246 | is_peak | 0.7145 |
 
 Why the two rankings can disagree: impurity-based importance counts how much a feature reduced error inside the training trees, so it can favour features with many distinct values and shares credit between correlated features; permutation importance measures how much held-out accuracy actually drops when a feature is shuffled.
+
+## Tuning, model choice and final result (task 6)
+
+**Protocol.** The test set was never used to choose anything. Models were compared by 5-fold cross-validation (shuffled, seed 42) on the training set and by one validation split (80/20 of the training set, seed 42). Tuning: an exhaustive grid search for XGBoost (18 configurations) and a randomised search for the random forest (20 sampled configurations). Every configuration was recorded in `experiments/experiment_log.csv` (45 runs plus one FINAL row; `data_version` is the SHA-256 hash of `data/train.csv`).
+
+Best run of each model family (by mean cross-validated RMSE, minutes):
+
+| model | run_id | cv_rmse_mean | cv_rmse_std | val_rmse |
+|---|---|---|---|---|
+| Lasso | LAS-01 | 4.7937 | 0.1468 | 4.7841 |
+| ElasticNet | ENE-01 | 4.7960 | 0.1461 | 4.7886 |
+| LinearRegression | LIN-01 | 4.7961 | 0.1453 | 4.7902 |
+| Ridge | RID-01 | 4.7961 | 0.1455 | 4.7899 |
+| XGBRegressor | XGB-GS-12 | 4.8899 | 0.1358 | 4.8791 |
+| RandomForestRegressor | RF-RS-05 | 5.2679 | 0.1430 | 5.1931 |
+| KNeighborsRegressor | KNN-01 | 6.9737 | 0.2619 | 6.8329 |
+
+Top 5 of the XGBoost grid search:
+
+| run_id | params_json | cv_rmse_mean | val_rmse |
+|---|---|---|---|
+| XGB-GS-12 | {"learning_rate": 0.1, "max_depth": 2, "n_estimators": 300} | 4.8899 | 4.8791 |
+| XGB-GS-03 | {"learning_rate": 0.05, "max_depth": 2, "n_estimators": 300} | 4.8985 | 4.8924 |
+| XGB-GS-11 | {"learning_rate": 0.1, "max_depth": 2, "n_estimators": 200} | 4.9016 | 4.8751 |
+| XGB-GS-06 | {"learning_rate": 0.05, "max_depth": 3, "n_estimators": 300} | 4.9037 | 4.9034 |
+| XGB-GS-09 | {"learning_rate": 0.05, "max_depth": 4, "n_estimators": 300} | 4.9206 | 4.9188 |
+
+Top 5 of the random-forest randomised search:
+
+| run_id | params_json | cv_rmse_mean | val_rmse |
+|---|---|---|---|
+| RF-RS-05 | {"max_depth": 16, "max_features": 0.6, "min_samples_leaf": 5, "n_estimators": 200} | 5.2679 | 5.1931 |
+| RF-RS-12 | {"max_depth": 16, "max_features": 0.6, "min_samples_leaf": 5, "n_estimators": 150} | 5.2690 | 5.1920 |
+| RF-RS-14 | {"max_depth": 12, "max_features": 0.6, "min_samples_leaf": 5, "n_estimators": 200} | 5.2700 | 5.2114 |
+| RF-RS-03 | {"max_depth": 12, "max_features": 0.8, "min_samples_leaf": 5, "n_estimators": 150} | 5.2740 | 5.2266 |
+| RF-RS-19 | {"max_depth": 16, "max_features": 0.6, "min_samples_leaf": 5, "n_estimators": 100} | 5.2750 | 5.1971 |
+
+**Chosen model:** `LAS-01` (Lasso, parameters {'alpha': 0.01}), selected by the lowest mean cross-validated RMSE (4.7937 min).
+The two best runs differ by less than one cross-validation standard deviation, so they are practically tied; the stated criterion still picks the lowest mean.
+
+**Final test result (the test set was evaluated once, after the model was chosen and refitted on the whole training set):**
+
+| Measure | Value |
+|---|---|
+| Test RMSE (min) | 4.914 |
+| Test MAE (min) | 3.527 |
+| Test R-squared | 0.8890 |
+| Baseline test RMSE (min) | 14.750 |
+| Improvement over baseline | 66.7 percent |
+| Target (at least 30 percent) met? | YES |
+
+These numbers come from the `FINAL` row of the experiment log.
