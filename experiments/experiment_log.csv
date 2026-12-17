@@ -1,3 +1,6 @@
 run_id,model,data_version,params_json,cv_rmse_mean,cv_rmse_std,val_rmse,test_rmse,test_mae,test_r2,notes
 LIN-01,LinearRegression,6562cc15e32b27fb224cf0a0f5969257d14c6c5bbd044721afbdfeaa6167a411,{},4.7961,0.1453,4.7902,,,,"linear model, one-hot with drop='first'"
 KNN-01,KNeighborsRegressor,6562cc15e32b27fb224cf0a0f5969257d14c6c5bbd044721afbdfeaa6167a411,"{""n_neighbors"": 17}",6.9737,0.2619,6.8329,,,,k chosen by 5-fold CV over odd k 3..31
+RID-01,Ridge,6562cc15e32b27fb224cf0a0f5969257d14c6c5bbd044721afbdfeaa6167a411,"{""alpha"": 1.0}",4.7961,0.1455,4.7899,,,,alpha chosen by 5-fold CV over a 13-value log grid (0.0001 to 100)
+LAS-01,Lasso,6562cc15e32b27fb224cf0a0f5969257d14c6c5bbd044721afbdfeaa6167a411,"{""alpha"": 0.01}",4.7937,0.1468,4.7841,,,,alpha chosen by 5-fold CV over a 13-value log grid (0.0001 to 100)
+ENE-01,ElasticNet,6562cc15e32b27fb224cf0a0f5969257d14c6c5bbd044721afbdfeaa6167a411,"{""alpha"": 0.001, ""l1_ratio"": 0.5}",4.796,0.1461,4.7886,,,,alpha chosen by 5-fold CV over a 13-value log grid (0.0001 to 100)

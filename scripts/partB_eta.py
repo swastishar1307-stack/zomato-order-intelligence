@@ -161,3 +161,86 @@ Best k = **{best_k}** (lowest mean cross-validated RMSE).
 """
 upsert_section(REPORT, "Linear and distance-based models (task 3)", task3)
 print("\nTask 3 written to", REPORT)
+
+# =====================================================================
+# Task 4: regularisation (Ridge, Lasso, ElasticNet)
+# =====================================================================
+import warnings
+from sklearn.exceptions import ConvergenceWarning
+from sklearn.linear_model import Ridge, Lasso, ElasticNet
+from sklearn.model_selection import GridSearchCV, KFold
+
+warnings.filterwarnings("ignore", category=ConvergenceWarning)
+
+alphas = np.logspace(-4, 2, 13)                           # 13 penalty strengths from 0.0001 to 100
+kfold = KFold(n_splits=5, shuffle=True, random_state=42)
+reg_models = {
+    "Ridge": Ridge(),
+    "Lasso": Lasso(max_iter=20000),
+    "ElasticNet": ElasticNet(l1_ratio=0.5, max_iter=20000),
+}
+run_ids = {"Ridge": "RID-01", "Lasso": "LAS-01", "ElasticNet": "ENE-01"}
+
+cv_by_alpha, best_alpha, best_fit = {}, {}, {}
+for name, est in reg_models.items():
+    gs = GridSearchCV(make_pipeline(est, freq_counts, linear=True), {"model__alpha": alphas},
+                      cv=kfold, scoring="neg_root_mean_squared_error")
+    gs.fit(X_train, y_train)                              # training set only
+    cv_by_alpha[name] = -gs.cv_results_["mean_test_score"]
+    best_alpha[name] = float(gs.best_params_["model__alpha"])
+    best_fit[name] = gs.best_estimator_
+    params = {"alpha": best_alpha[name]}
+    if name == "ElasticNet":
+        params["l1_ratio"] = 0.5
+    run_and_log(run_ids[name], name, gs.best_estimator_, train, params,
+                "alpha chosen by 5-fold CV over a 13-value log grid (0.0001 to 100)")
+
+alpha_table = pd.DataFrame({"alpha": [f"{a:.4g}" for a in alphas],
+                            "Ridge CV RMSE": cv_by_alpha["Ridge"],
+                            "Lasso CV RMSE": cv_by_alpha["Lasso"],
+                            "ElasticNet CV RMSE": cv_by_alpha["ElasticNet"]})
+print("\nChosen penalty strengths:", {k: float(f"{v:.4g}") for k, v in best_alpha.items()})
+
+# how many coefficients are exactly zero at the chosen strengths, and which ones
+zero_info = {}
+for name in reg_models:
+    p = best_fit[name].named_steps["prep"]
+    feat_names = [n.split("__", 1)[1] for n in p.get_feature_names_out()]
+    c = np.asarray(best_fit[name].named_steps["model"].coef_)
+    zero_info[name] = [f for f, v in zip(feat_names, c) if v == 0.0]
+    print(f"{name}: {len(zero_info[name])} of {len(c)} coefficients are exactly zero", zero_info[name])
+
+# illustration: Lasso zeros across the whole grid (fits on the TRAINING set; nothing is selected from this)
+Xp = best_fit["Lasso"][:-1].transform(X_train)
+zero_rows = []
+for a in alphas:
+    cz = Lasso(alpha=a, max_iter=20000).fit(Xp, y_train).coef_
+    zero_rows.append({"alpha": f"{a:.4g}", "Lasso coefficients exactly zero": int((cz == 0).sum())})
+zero_table = pd.DataFrame(zero_rows)
+
+def _names(lst):
+    return ", ".join(lst) if lst else "none"
+
+task4 = f"""Penalty strength (alpha) chosen by 5-fold cross-validation (shuffled, seed 42) on the training set, over a logarithmic grid of 13 values from 0.0001 to 100. ElasticNet uses l1_ratio = 0.5. Features are standardised and `drop="first"` one-hot encoding is used.
+
+Mean cross-validated RMSE (minutes) by alpha:
+
+{df_to_markdown(alpha_table, "{:.4f}", index=False)}
+
+Chosen alpha: Ridge = {best_alpha['Ridge']:.4g}, Lasso = {best_alpha['Lasso']:.4g}, ElasticNet = {best_alpha['ElasticNet']:.4g}.
+
+**Coefficients set exactly to zero at the chosen strengths**
+- Lasso: {len(zero_info['Lasso'])} ({_names(zero_info['Lasso'])})
+- ElasticNet: {len(zero_info['ElasticNet'])} ({_names(zero_info['ElasticNet'])})
+- Ridge: {len(zero_info['Ridge'])} ({_names(zero_info['Ridge'])})
+
+A zeroed dummy means "no different from its baseline category".
+
+For illustration, how Lasso's zeros grow as the penalty gets stronger (fitted on the training set only):
+
+{df_to_markdown(zero_table, index=False)}
+
+**Why Lasso can zero a coefficient and Ridge cannot.** Lasso adds a penalty on the absolute size of each coefficient (L1). That penalty has a sharp corner at zero, so the cheapest solution for a weak feature is to sit exactly at zero. Ridge penalises the squared size (L2), which is smooth: its pull toward zero fades as a coefficient gets small, so it shrinks coefficients but never makes them exactly zero.
+"""
+upsert_section(REPORT, "Regularisation (task 4)", task4)
+print("\nTask 4 written to", REPORT)

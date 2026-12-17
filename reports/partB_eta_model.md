@@ -75,3 +75,54 @@ Three largest coefficients by absolute value (numeric features are standardised,
 | 31.000 | 7.072 | 0.252 |
 
 Best k = **17** (lowest mean cross-validated RMSE).
+
+## Regularisation (task 4)
+
+Penalty strength (alpha) chosen by 5-fold cross-validation (shuffled, seed 42) on the training set, over a logarithmic grid of 13 values from 0.0001 to 100. ElasticNet uses l1_ratio = 0.5. Features are standardised and `drop="first"` one-hot encoding is used.
+
+Mean cross-validated RMSE (minutes) by alpha:
+
+| alpha | Ridge CV RMSE | Lasso CV RMSE | ElasticNet CV RMSE |
+|---|---|---|---|
+| 0.0001 | 4.7961 | 4.7961 | 4.7961 |
+| 0.0003162 | 4.7961 | 4.7960 | 4.7960 |
+| 0.001 | 4.7961 | 4.7957 | 4.7960 |
+| 0.003162 | 4.7961 | 4.7947 | 4.7974 |
+| 0.01 | 4.7961 | 4.7937 | 4.8126 |
+| 0.03162 | 4.7961 | 4.7967 | 4.9013 |
+| 0.1 | 4.7961 | 4.8444 | 5.1728 |
+| 0.3162 | 4.7961 | 5.2042 | 5.7106 |
+| 1 | 4.7961 | 5.9899 | 7.1386 |
+| 3.162 | 4.7962 | 8.3220 | 10.3185 |
+| 10 | 4.7972 | 13.5031 | 13.6224 |
+| 31.62 | 4.8071 | 14.5551 | 14.5551 |
+| 100 | 4.8688 | 14.5551 | 14.5551 |
+
+Chosen alpha: Ridge = 1, Lasso = 0.01, ElasticNet = 0.001.
+
+**Coefficients set exactly to zero at the chosen strengths**
+- Lasso: 8 (items, hour_sin, price_tier, city_Mumbai, payment_mode_cod, payment_mode_wallet, cuisine_Pizza, distance_band_short)
+- ElasticNet: 1 (cuisine_Chinese)
+- Ridge: 0 (none)
+
+A zeroed dummy means "no different from its baseline category".
+
+For illustration, how Lasso's zeros grow as the penalty gets stronger (fitted on the training set only):
+
+| alpha | Lasso coefficients exactly zero |
+|---|---|
+| 0.0001 | 0 |
+| 0.0003162 | 1 |
+| 0.001 | 1 |
+| 0.003162 | 4 |
+| 0.01 | 8 |
+| 0.03162 | 18 |
+| 0.1 | 22 |
+| 0.3162 | 23 |
+| 1 | 24 |
+| 3.162 | 27 |
+| 10 | 29 |
+| 31.62 | 30 |
+| 100 | 30 |
+
+**Why Lasso can zero a coefficient and Ridge cannot.** Lasso adds a penalty on the absolute size of each coefficient (L1). That penalty has a sharp corner at zero, so the cheapest solution for a weak feature is to sit exactly at zero. Ridge penalises the squared size (L2), which is smooth: its pull toward zero fades as a coefficient gets small, so it shrinks coefficients but never makes them exactly zero.
