@@ -7,7 +7,7 @@ def df_to_markdown(df, floatfmt="{:.3f}", index=True):
     d = df.reset_index() if index else df
     cols = [str(c) for c in d.columns]
     lines = ["| " + " | ".join(cols) + " |", "|" + "---|" * len(cols)]
-    for _, row in d.iterrows():
+    for row in d.itertuples(index=False):
         cells = []
         for v in row:
             if isinstance(v, float):
