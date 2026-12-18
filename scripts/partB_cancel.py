@@ -1,4 +1,4 @@
-"""Part B, Stage 2: cancellation-risk classifier (rare event), chunk 1 = tasks 9 to 11.
+"""Part B, Stage 2: cancellation-risk classifier (rare event), tasks 9 to 16.
 Run from the repository root (PowerShell):
     $env:PYTHONPATH = "."
     python scripts/partB_cancel.py
@@ -182,3 +182,295 @@ The default model flags only {m_def["tp"] + m_def["fp"]} of {len(y_test)} test o
 """
 upsert_section(REPORT, "Logistic regression (task 11)", task11)
 print("\nTasks 9 to 11 written to", REPORT)
+
+
+# =====================================================================
+# Task 12: five approaches compared with stratified 5-fold CV (resampling ONLY inside training folds)
+# =====================================================================
+from imblearn.over_sampling import SMOTE
+from imblearn.pipeline import Pipeline as ImbPipeline
+from sklearn.base import clone
+from sklearn.ensemble import RandomForestClassifier
+from sklearn.model_selection import StratifiedKFold, cross_validate, cross_val_predict
+from sklearn.preprocessing import FunctionTransformer
+from xgboost import XGBClassifier
+from src.features import make_preprocessor
+
+skf = StratifiedKFold(n_splits=5, shuffle=True, random_state=42)       # the SAME folds for every approach
+neg_pos_ratio = float((y_train == 0).sum() / (y_train == 1).sum())
+
+
+def smote_pipeline():
+    """build_features -> preprocessing -> SMOTE -> logistic regression.
+    imblearn's Pipeline applies SMOTE only while fitting, so a validation fold or the test set is never oversampled."""
+    return ImbPipeline([
+        ("features", FunctionTransformer(build_features, kw_args={"freq_counts": freq_counts})),
+        ("prep", make_preprocessor(linear=True)),
+        ("smote", SMOTE(random_state=42)),
+        ("model", LogisticRegression(max_iter=2000)),
+    ])
+
+
+approaches = {
+    "(a) logistic regression, default": make_pipeline(LogisticRegression(max_iter=2000), freq_counts, linear=True),
+    "(b) logistic regression, class weights": make_pipeline(LogisticRegression(max_iter=2000, class_weight="balanced"), freq_counts, linear=True),
+    "(c) logistic regression + SMOTE in folds": smote_pipeline(),
+    "(d) random forest, class weights": make_pipeline(RandomForestClassifier(n_estimators=200, min_samples_leaf=10, class_weight="balanced",
+                                                                           random_state=42, n_jobs=-1), freq_counts, linear=False),
+    "(e) XGBoost, scale_pos_weight": make_pipeline(XGBClassifier(n_estimators=300, learning_rate=0.05, max_depth=3, subsample=0.8,
+                                                                 colsample_bytree=0.8, scale_pos_weight=neg_pos_ratio,
+                                                                 random_state=42, n_jobs=-1), freq_counts, linear=False),
+}
+scoring = {"precision": "precision", "recall": "recall", "f1": "f1",
+           "pr_auc": "average_precision", "roc_auc": "roc_auc"}
+cv_rows = []
+for name, pipe in approaches.items():
+    r = cross_validate(clone(pipe), X_train, y_train, cv=skf, scoring=scoring)
+    cv_rows.append({"approach": name,
+                    "precision": r["test_precision"].mean(), "recall": r["test_recall"].mean(), "F1": r["test_f1"].mean(),
+                    "PR-AUC": r["test_pr_auc"].mean(), "PR-AUC fold sd": r["test_pr_auc"].std(),
+                    "ROC-AUC": r["test_roc_auc"].mean()})
+    print(f"{name}: PR-AUC = {r['test_pr_auc'].mean():.4f} (+/- {r['test_pr_auc'].std():.4f}), recall = {r['test_recall'].mean():.3f}")
+cv_table = pd.DataFrame(cv_rows)
+best_i = int(cv_table["PR-AUC"].idxmax())
+best_name = cv_table.loc[best_i, "approach"]
+sorted_pr = cv_table["PR-AUC"].sort_values(ascending=False).to_numpy()
+near_tie = (sorted_pr[0] - sorted_pr[1]) < cv_table.loc[best_i, "PR-AUC fold sd"]
+print("\nBest by mean cross-validated PR-AUC:", best_name, "| near-tie with runner-up:", bool(near_tie))
+
+task12 = f"""Stratified 5-fold cross-validation on the training set (`shuffle=True`, `random_state=42`; the same folds for every approach). SMOTE runs only inside `imblearn.pipeline.Pipeline`, i.e. only on the training part of each fold; validation folds and the test set are never oversampled. Metrics are at the default 0.5 threshold, except the two AUCs. Class-weight and `scale_pos_weight` ({neg_pos_ratio:.1f} = negatives per positive) models are described in the approach names.
+
+{df_to_markdown(cv_table, "{:.4f}", index=False)}
+
+**Best approach by mean cross-validated PR-AUC: {best_name}** ({cv_table.loc[best_i, 'PR-AUC']:.4f}).
+{"The top two means differ by less than one fold standard deviation, so this is a near-tie, not a clear win; the stated criterion still picks the highest mean." if near_tie else "The winner is ahead of the runner-up by more than one fold standard deviation."}
+"""
+upsert_section(REPORT, "Five approaches compared (task 12)", task12)
+
+# =====================================================================
+# Task 13: interpretable decision tree, pruning, Gini by hand
+# =====================================================================
+from sklearn.model_selection import GridSearchCV
+from sklearn.tree import DecisionTreeClassifier, export_text
+
+full_pipe = make_pipeline(DecisionTreeClassifier(criterion="gini", random_state=42), freq_counts, linear=False).fit(X_train, y_train)
+gs_tree = GridSearchCV(make_pipeline(DecisionTreeClassifier(criterion="gini", random_state=42), freq_counts, linear=False),
+                       {"model__max_depth": [2, 3, 4, 5], "model__min_samples_leaf": [20, 50, 100]},
+                       scoring="average_precision", cv=skf)
+gs_tree.fit(X_train, y_train)
+pruned_pipe = gs_tree.best_estimator_
+tree_full, tree_pruned = full_pipe.named_steps["model"], pruned_pipe.named_steps["model"]
+
+
+def ap(pipe, X, y):
+    return float(average_precision_score(y, pipe.predict_proba(X)[:, 1]))
+
+
+tree_table = pd.DataFrame([
+    {"tree": "no depth limit", "depth": tree_full.get_depth(), "leaves": tree_full.get_n_leaves(),
+     "train PR-AUC": ap(full_pipe, X_train, y_train), "test PR-AUC": ap(full_pipe, X_test, y_test)},
+    {"tree": f"pruned {gs_tree.best_params_}".replace("model__", ""), "depth": tree_pruned.get_depth(), "leaves": tree_pruned.get_n_leaves(),
+     "train PR-AUC": ap(pruned_pipe, X_train, y_train), "test PR-AUC": ap(pruned_pipe, X_test, y_test)},
+])
+tree_table["train - test gap"] = tree_table["train PR-AUC"] - tree_table["test PR-AUC"]
+
+# Gini impurity of the root node BY HAND: 1 - sum of squared class proportions
+p1 = float(y_train.mean())
+gini_hand = 1.0 - (p1 ** 2 + (1 - p1) ** 2)
+for t in (tree_full, tree_pruned):
+    assert abs(gini_hand - t.tree_.impurity[0]) < 1e-9, "hand-computed Gini differs from the library's root impurity"
+print(f"\nRoot Gini by hand = {gini_hand:.6f} equals the library value (assertion passed)")
+print(tree_table.round(4).to_string(index=False))
+
+names = [n.split("__", 1)[1] for n in pruned_pipe.named_steps["prep"].get_feature_names_out()]
+rules = export_text(tree_pruned, feature_names=names, max_depth=4)
+
+FENCE = chr(96) * 3          # three backticks, used to draw a code block in the report
+task13 = f"""Decision trees (Gini criterion) on the leak-free features. The pruned tree's `max_depth` and `min_samples_leaf` were chosen by 5-fold cross-validated PR-AUC on the training set.
+
+{df_to_markdown(tree_table, "{:.4f}", index=False)}
+
+The unlimited tree memorises the training data (train PR-AUC near 1) and falls apart on the test set; pruning shrinks the train-test gap from {tree_table.loc[0, 'train - test gap']:.3f} to {tree_table.loc[1, 'train - test gap']:.3f}.
+
+**Root-node Gini impurity by hand:** p(cancelled) = {p1:.6f}, so Gini = 1 - (p1^2 + (1 - p1)^2) = **{gini_hand:.6f}**. The library's root impurity matches to within 1e-9 (assertion passed).
+
+Rules of the pruned tree (depth at most 4):
+
+{FENCE}
+{rules}
+{FENCE}
+"""
+upsert_section(REPORT, "Decision tree and pruning (task 13)", task13)
+
+# =====================================================================
+# Task 14: choose the threshold by BUSINESS COST (training out-of-fold predictions only)
+# =====================================================================
+import json
+
+chosen_pipe = approaches[best_name]
+oof = cross_val_predict(clone(chosen_pipe), X_train, y_train, cv=skf, method="predict_proba")[:, 1]
+thresholds = np.round(np.arange(5, 96) / 100, 2)                 # 0.05, 0.06, ..., 0.95
+
+
+def cost_per_1000(y_true, proba, thr):
+    pred = (proba >= thr).astype(int)
+    fn = int(((pred == 0) & (np.asarray(y_true) == 1)).sum())
+    fp = int(((pred == 1) & (np.asarray(y_true) == 0)).sum())
+    return (COST_FN * fn + COST_FP * fp) / len(y_true) * 1000
+
+
+sweep = pd.DataFrame({"threshold": thresholds, "cost per 1000 orders (INR)": [cost_per_1000(y_train, oof, t) for t in thresholds]})
+best_thr = float(sweep.loc[sweep["cost per 1000 orders (INR)"].idxmin(), "threshold"])
+best_oof_cost = float(sweep["cost per 1000 orders (INR)"].min())
+print(f"\nCost sweep on out-of-fold training predictions: best threshold = {best_thr:.2f}, cost = {best_oof_cost:.0f} INR per 1000 orders")
+
+# fit the chosen model on the whole training set, apply the FIXED threshold to the test set
+final_cancel_pipe = clone(chosen_pipe).fit(X_train, y_train)
+proba_test = final_cancel_pipe.predict_proba(X_test)[:, 1]
+m_thr, m_half = metrics_at(y_test, proba_test, best_thr), metrics_at(y_test, proba_test, 0.5)
+cost_thr, cost_half = cost_per_1000(y_test, proba_test, best_thr), cost_per_1000(y_test, proba_test, 0.5)
+flag_none = COST_FN * n_pos_te / len(y_test) * 1000
+flag_all = COST_FP * (len(y_test) - n_pos_te) / len(y_test) * 1000
+print(f"TEST at threshold {best_thr:.2f}: cost = {cost_thr:.0f}, recall = {m_thr['recall']:.3f}, precision = {m_thr['precision']:.3f} | at 0.5: cost = {cost_half:.0f}")
+
+os.makedirs("models", exist_ok=True)
+with open("models/cancel_threshold.json", "w", encoding="utf-8") as f:
+    json.dump({"threshold": best_thr, "model": best_name, "cost_false_negative_inr": COST_FN, "cost_false_positive_inr": COST_FP,
+               "oof_cost_per_1000_orders_inr": round(best_oof_cost, 2)}, f, indent=2)
+
+near = sweep.iloc[::10].copy()           # every 10th threshold, to keep the report table short
+cmp_test = pd.DataFrame([
+    {"threshold": f"{best_thr:.2f} (chosen by cost)", "cost per 1000 (INR)": cost_thr, "recall": m_thr["recall"], "precision": m_thr["precision"]},
+    {"threshold": "0.50 (default)", "cost per 1000 (INR)": cost_half, "recall": m_half["recall"], "precision": m_half["precision"]},
+    {"threshold": "flag nobody", "cost per 1000 (INR)": flag_none, "recall": 0.0, "precision": float("nan")},
+    {"threshold": "flag everybody", "cost per 1000 (INR)": flag_all, "recall": 1.0, "precision": n_pos_te / len(y_test)},
+])
+task14 = f"""**Costs:** a missed cancellation (false negative) costs INR {COST_FN}; an unnecessary confirmation call (false positive) costs INR {COST_FP}.
+Expected cost per 1000 orders = (120 x false negatives + 15 x false positives) / number of orders x 1000.
+
+The chosen model ({best_name}) produced out-of-fold probabilities on the training set (the same 5 stratified folds); thresholds from 0.05 to 0.95 in steps of 0.01 were swept on those predictions only. Every 10th threshold is shown:
+
+{df_to_markdown(near, "{:.2f}", index=False)}
+
+**Chosen threshold: {best_thr:.2f}** (lowest out-of-fold cost, INR {best_oof_cost:.0f} per 1000 orders). Saved in `models/cancel_threshold.json`.
+
+**Test set, with the threshold fixed in advance** (INR per 1000 orders):
+
+{df_to_markdown(cmp_test, "{:.3f}", index=False)}
+
+Confusion matrix on the test set at the chosen threshold {best_thr:.2f}:
+
+{confusion_md(m_thr)}
+
+Confusion matrix on the test set at 0.5:
+
+{confusion_md(m_half)}
+"""
+upsert_section(REPORT, "Threshold chosen by business cost (task 14)", task14)
+print("\nTasks 12 to 14 written to", REPORT)
+
+
+# =====================================================================
+# Task 15: explain predictions with SHAP (tree model = XGBoost, approach (e))
+# =====================================================================
+import shap
+from scipy.stats import spearmanr
+
+xgb_name = "(e) XGBoost, scale_pos_weight"
+xgb_pipe = clone(approaches[xgb_name]).fit(X_train, y_train)      # fitted on the training set only
+xgb_model = xgb_pipe.named_steps["model"]
+feat_test = xgb_pipe.named_steps["features"].transform(X_test)     # the 19 model features of each test order
+Xt = xgb_pipe[:-1].transform(X_test)                               # after preprocessing (what the trees see)
+enc_cols = [n.split("__", 1)[1] for n in xgb_pipe.named_steps["prep"].get_feature_names_out()]
+
+
+def parent_feature(col):
+    """'weather_rain' -> 'weather'; numeric columns map to themselves."""
+    return col if col in NUMERIC_FEATURES else next(f for f in CATEGORICAL_FEATURES if col.startswith(f + "_"))
+
+
+explainer = shap.TreeExplainer(xgb_model)
+sv = np.asarray(explainer.shap_values(Xt))                         # one SHAP value per encoded column
+base_value = float(np.ravel(explainer.expected_value)[0])
+margin = xgb_model.predict(Xt, output_margin=True)                 # raw model output = log-odds
+proba_xgb = 1 / (1 + np.exp(-margin))
+
+# group the dummy columns of one feature back into that feature (sums keep additivity)
+parents = [parent_feature(c) for c in enc_cols]
+sv_feat = pd.DataFrame(sv, columns=enc_cols).T.groupby(parents).sum().T
+global_top5 = sv_feat.abs().mean().sort_values(ascending=False).head(5)
+global_table = pd.DataFrame({"rank": range(1, 6), "feature": global_top5.index, "mean |SHAP| (log-odds)": global_top5.values})
+print("\nGlobal top 5 features by mean absolute SHAP value:")
+print(global_table.round(4).to_string(index=False))
+
+order = np.argsort(proba_xgb)
+picks = {"highest predicted risk": int(order[-1]),
+         "near the median": int(order[len(order) // 2]),
+         "lowest predicted risk": int(order[0])}
+avg_risk = float(y_train.mean())
+local_rows, sentences = [], []
+for label, i in picks.items():
+    total = base_value + sv[i].sum()
+    assert abs(total - margin[i]) < 1e-4, f"SHAP additivity failed for test row {i}: {total} vs {margin[i]}"
+    contrib = sv_feat.iloc[i].sort_values(key=np.abs, ascending=False).head(3)
+    parts = []
+    for f, v in contrib.items():
+        val = feat_test.iloc[i][f]
+        val = f"{val:.2f}" if isinstance(val, (int, float, np.floating, np.integer)) else str(val)
+        parts.append(f"{f} = {val} ({'raises' if v > 0 else 'lowers'} the risk, {v:+.3f})")
+        local_rows.append({"order": label, "test row": i, "feature": f, "value": val, "SHAP (log-odds)": float(v)})
+    sentences.append(f"- **{label}** (test row {i}, model risk score {proba_xgb[i]:.1%}, base value {base_value:.3f}): "
+                     f"the score is driven mostly by " + "; ".join(parts) + ".")
+    print(f"{label}: row {i}, base {base_value:.4f} + sum SHAP {sv[i].sum():.4f} = {total:.4f} vs raw margin {margin[i]:.4f} (OK)")
+local_table = pd.DataFrame(local_rows)
+
+rho = float(spearmanr(proba_test, proba_xgb).correlation)
+task15 = f"""SHAP (`shap.TreeExplainer`) explains the XGBoost model of approach (e), refitted on the training set, for every test order. SHAP values of the one-hot columns of a feature are added together, so the table below speaks about the original features. Values are in log-odds (the model's raw output); positive pushes the cancellation score up.
+
+**Global importance: five features with the highest mean absolute SHAP value (test set)**
+
+{df_to_markdown(global_table, "{:.4f}", index=False)}
+
+**Three individual test orders.** For each order the additivity identity holds: base value + sum of all SHAP values = the model's raw output (the log-odds margin, `predict(X, output_margin=True)`), checked with an assertion to within 1e-4.
+
+{df_to_markdown(local_table, "{:.4f}", index=False)}
+
+In plain words, as an operations manager would read it:
+
+{chr(10).join(sentences)}
+
+Note: this XGBoost model is used for explanation because it is the tree-based candidate. The model that is served is the one chosen in task 12 ({best_name}); the two models rank test orders similarly (Spearman correlation {rho:.2f}), so the drivers shown here are a fair guide to what the served model reacts to.
+"""
+upsert_section(REPORT, "SHAP explanations (task 15)", task15)
+
+# =====================================================================
+# Task 16: save the final pipeline (build_features is its first step)
+# =====================================================================
+import joblib
+from src.experiments import sha256_of_file
+
+assert final_cancel_pipe.steps[0][1].func is build_features, "build_features must be the first pipeline step"
+CANCEL_PATH = "models/cancel_pipeline.joblib"
+joblib.dump(final_cancel_pipe, CANCEL_PATH, compress=3)
+size_mb = os.path.getsize(CANCEL_PATH) / 1e6
+assert size_mb < 25, f"model file is {size_mb:.1f} MB, must be under 25 MB"
+reloaded = joblib.load(CANCEL_PATH)                                   # only ever load files you trust
+assert np.allclose(reloaded.predict_proba(X_test.head(5)), final_cancel_pipe.predict_proba(X_test.head(5)), atol=1e-12)
+assert os.path.exists("models/cancel_threshold.json")
+cancel_hash = sha256_of_file(CANCEL_PATH)
+print(f"\nSaved {CANCEL_PATH}: {size_mb:.3f} MB, SHA-256 {cancel_hash}")
+
+task16 = f"""The final cancellation pipeline (`build_features` -> preprocessing -> {best_name}) was refitted on the whole training set and saved as `models/cancel_pipeline.joblib`; the cost-optimal threshold is in `models/cancel_threshold.json`.
+
+| Item | Value |
+|---|---|
+| File size | {size_mb:.3f} MB (limit 25 MB) |
+| SHA-256 | `{cancel_hash}` |
+| First pipeline step | `build_features` (same function as the ETA model and the API) |
+| Reload check | probabilities of five test rows identical after loading |
+| Threshold | {best_thr:.2f} (see task 14) |
+
+A joblib file can run code when loaded, so it must never be loaded from an untrusted source.
+"""
+upsert_section(REPORT, "Saved model artefact (task 16)", task16)
+print("Tasks 15 and 16 written to", REPORT)

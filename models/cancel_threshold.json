@@ -1,0 +1,7 @@
+{
+  "threshold": 0.11,
+  "model": "(a) logistic regression, default",
+  "cost_false_negative_inr": 120,
+  "cost_false_positive_inr": 15,
+  "oof_cost_per_1000_orders_inr": 5697.12
+}
