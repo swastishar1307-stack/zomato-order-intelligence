@@ -1,5 +1,7 @@
 # Part C: Customer segmentation, anomaly detection and recommendation
 
+## My summary I analysed customer behaviour and divided customers into three groups. For unusual orders, a simple z-score method successfully identified all 120 injected odd orders. The recommendation system also performed better than simply predicting the average rating, with an error of 0.996 compared to 1.176. However, these results may change when the system is tested with a larger or more varied dataset.
+
 ## Segmentation (task 1)
 
 Customers (1,800) described by monthly_orders, avg_order_value_inr, promo_share, late_night_share, standardised (mean 0, standard deviation 1). K-Means with 10 initialisations and seed 42. The Dunn index is computed from its definition (smallest between-cluster point distance divided by the largest within-cluster point distance); higher is better.

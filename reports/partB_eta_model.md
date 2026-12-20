@@ -1,5 +1,7 @@
 # Part B, Stage 1: Delivery-time (ETA) model
 
+## My summary I built and compared different models to predict food delivery time. The baseline error was 14.75 minutes, while the final Lasso model reduced it to around 4.9 minutes, which is approximately a 67% improvement. I found it interesting that simpler linear models performed better than more complex models like Random Forest and XGBoost on this dataset. However, predictions were less reliable when distance information was missing, where the error was around 13.8 minutes.
+
 ## Problem framing and baseline (task 1)
 
 **Business brief:** show customers a delivery time they can trust.

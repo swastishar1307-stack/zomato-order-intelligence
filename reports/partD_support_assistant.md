@@ -1,5 +1,7 @@
 # Part D: Support assistant
 
+## My summary I developed a rule-based support assistant to identify customer questions and retrieve relevant help policies. Adding examples improved the triage score from 0.58 to 0.66 and reduced invalid answers from 42 to 9. The correct policy appeared in the top three results for 75% of the questions. One limitation was that the word "paid" matched the payout policy instead of the refund policy, showing that simple word matching does not always understand the actual meaning of a question.
+
 Free path used: a deterministic stub instead of a local language model (triage, answers, judge), TF-IDF vectors with cosine similarity as the stand-in for sentence embeddings, and no cross-encoder (row (d) equals row (c)).
 
 ## Ticket triage (task 1)

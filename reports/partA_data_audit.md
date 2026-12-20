@@ -1,5 +1,7 @@
 # Part A: Data audit
 
+## My summary I cleaned the original dataset by removing duplicate and impossible records, reducing it from 12,400 rows to 11,960 rows. I found that distance had the strongest relationship with delivery time, with a correlation of 0.78. I also found that delivery times did not differ significantly between cities, while payment mode was relevant to cancellations. Splitting the data before calculating statistics helps prevent information from the test data from influencing the training process.
+
 ## Cleaning-step log
 
 | Step | Rows | Missing cells (distance_km, prep_time_min, rider_load, weather) |

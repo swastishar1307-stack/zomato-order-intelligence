@@ -1,5 +1,7 @@
 # Part E: Serving, MLOps and responsible AI
 
+## My summary I checked whether the API produced the same predictions as the offline model, and both outputs matched exactly. However, the distance drift score was around 4.9, which was much higher than the limit of 0.2, so this needs attention. The city fairness ratio was 0.67 with a p-value of 0.029, which means the result was flagged for further investigation but does not by itself prove discrimination. The Docker build was not run, so that part of the deployment process remains unverified.
+
 ## Release gates (task 3)
 
 Three gates in `mlops/pipeline_gates.py`: a data gate (no missing values after the pipeline's imputation, exactly 19 features, binary target, no constant feature, minority share of at least 5 percent), a model gate (ETA RMSE at least 30 percent below baseline; cancel-risk PR-AUC at least twice the positive rate; no NaN probabilities) and an output gate (labels only 0 or 1; ETA predictions all positive). The script exits with status 1 if any gate fails. A passing run and a failing run (constant `distance_km`) with their printed reasons are in `docs/verification_log.md`.

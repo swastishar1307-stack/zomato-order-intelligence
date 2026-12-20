@@ -1,5 +1,7 @@
 # Part B, Stage 2: Cancellation-risk classifier
 
+## My summary I developed a model to identify orders that might get cancelled. Since only 6.5% of orders were cancelled, accuracy alone was misleading because a model predicting that no order would be cancelled could still achieve 93.4% accuracy. I also found that data leakage increased the AUC to 0.998, while the more realistic result was 0.808. The best threshold was 0.11 instead of the usual 0.5, and it reduced the estimated cost from ₹7,318 to ₹5,368 per 1,000 orders.
+
 ## Framing and imbalance diagnostics (task 9)
 
 **Positive class:** `cancelled = 1` (the rare event we want to catch).
