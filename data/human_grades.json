@@ -1,0 +1,61 @@
+{
+ "instructions": "Grade each assistant_answer for ACCURACY from 1 (wrong) to 5 (states exactly what the expected policy says), in your own judgement, then replace each null in your_accuracy_grade with a whole number and re-run python scripts/partD_support_assistant.py",
+ "items": [
+  {
+   "golden_number": 1,
+   "question": "I never received the paneer roll I paid for, can I get compensated?",
+   "assistant_answer": "Restaurant partners are paid out every Tuesday for orders completed in the previous week.",
+   "expected_policy": "Refunds for wrong or missing items are approved within 24 hours of delivery when the issue is reported in the app.",
+   "your_accuracy_grade": 1
+  },
+  {
+   "golden_number": 2,
+   "question": "How long until my cancelled order's money comes back?",
+   "assistant_answer": "When money is debited but the order is not placed, the amount is automatically reversed within 3 working days.",
+   "expected_policy": "An order cancelled before the restaurant accepts it is refunded in full to the original payment method within 5 to 7 working days.",
+   "your_accuracy_grade": 3
+  },
+  {
+   "golden_number": 3,
+   "question": "The restaurant already started cooking and I cancelled, what do I get back?",
+   "assistant_answer": "An order cancelled after preparation has started receives a refund of at most 50 percent of the food value.",
+   "expected_policy": "An order cancelled after preparation has started receives a refund of at most 50 percent of the food value.",
+   "your_accuracy_grade": 5
+  },
+  {
+   "golden_number": 4,
+   "question": "My food came 40 minutes later than promised, do I get anything?",
+   "assistant_answer": "If delivery exceeds the promised arrival time by more than 30 minutes, a delay credit of INR 75 is added to the wallet.",
+   "expected_policy": "If delivery exceeds the promised arrival time by more than 30 minutes, a delay credit of INR 75 is added to the wallet.",
+   "your_accuracy_grade": 5
+  },
+  {
+   "golden_number": 5,
+   "question": "The delivery partner is not picking up calls",
+   "assistant_answer": "I don't have information about that. Please contact support.",
+   "expected_policy": "If the rider cannot be reached for 10 minutes, support re-assigns the order to a new rider and informs the customer.",
+   "your_accuracy_grade": 2
+  },
+  {
+   "golden_number": 12,
+   "question": "I have two coupon codes, can both be applied to one order?",
+   "assistant_answer": "Only one promo code can be applied to an order; stacking codes is not allowed.",
+   "expected_policy": "Only one promo code can be applied to an order; stacking codes is not allowed.",
+   "your_accuracy_grade": 5
+  },
+  {
+   "golden_number": 14,
+   "question": "Which form is used for ZF-330 disputes?",
+   "assistant_answer": "Restaurant partners dispute a cancellation by submitting form ZF-330 within 48 hours of the cancellation.",
+   "expected_policy": "Restaurant partners dispute a cancellation by submitting form ZF-330 within 48 hours of the cancellation.",
+   "your_accuracy_grade": 5
+  },
+  {
+   "golden_number": 16,
+   "question": "Do Gold members pay delivery fee on a 250 rupee order from a restaurant 3 km away?",
+   "assistant_answer": "Gold members get free delivery on orders above INR 199 within 5 km of the restaurant.",
+   "expected_policy": "Gold members get free delivery on orders above INR 199 within 5 km of the restaurant.",
+   "your_accuracy_grade": 5
+  }
+ ]
+}

@@ -6,7 +6,7 @@ import json
 from sklearn.feature_extraction.text import TfidfVectorizer
 
 HELP_CENTER_PATH = "data/help_center.json"
-SIMILARITY_THRESHOLD = 0.20                       # below this the assistant refuses instead of guessing
+SIMILARITY_THRESHOLD = 0.25                       # below this the assistant refuses instead of guessing
 REFUSAL = "I don't have information about that. Please contact support."
 
 
